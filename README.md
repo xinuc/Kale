@@ -3,6 +3,31 @@
 A multi-account **Google Calendar** integration for **Home Assistant** — a unified calendar
 plus the ability to drive automations off your events.
 
+## Screenshots
+
+All your Google accounts in one grid, with per-calendar colors. The panel follows your Home
+Assistant theme — light or dark, on desktop and mobile.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/kale-desktop-light.png" alt="Kale panel on desktop in light theme — monthly calendar view across two Google accounts"></td>
+    <td width="50%"><img src="docs/screenshots/kale-desktop-dark.png" alt="Kale panel on desktop in dark theme — monthly calendar view across two Google accounts"></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/kale-mobile-light.png" width="270" alt="Kale panel on mobile in light theme">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/kale-mobile-dark.png" width="270" alt="Kale panel on mobile in dark theme">
+</p>
+
+**Filtered calendars** turn a saved search into its own `calendar.*` entity you can automate on —
+build it with live matching, then point a native Home Assistant trigger at it:
+
+<p align="center">
+  <img src="docs/screenshots/kale-filtered-light.png" width="820" alt="Kale filtered-calendar builder: a saved search on the Work calendar for events whose title contains 'meeting', producing the entity calendar.kale_work_meetings, with a live preview of the next matching events">
+</p>
+
 ## What it does
 
 - **Multiple Google accounts** — connect as many as you like; each is a config entry.
@@ -54,8 +79,10 @@ Kale exposes calendars; **Home Assistant's native calendar trigger provides the 
 
 ## Development
 
-- Python matches your HA (3.13+). Dependency pinned to `gcal-sync==9.1.0` (the same version HA
-  core's built-in Google integration ships, to avoid a shared-environment conflict).
+- Python matches your HA (3.13+). Dependency pinned to `gcal-sync==8.0.0` — the exact version HA
+  core's built-in Google integration ships on current releases (2026.2–2026.7), to avoid a
+  shared-environment conflict. **Re-check this at HA upgrades:** when core bumps `gcal-sync`
+  (the `dev` branch is already on 9.1.0), bump this pin to match.
 - Run the tests:
   ```bash
   pip install -r requirements-dev.txt

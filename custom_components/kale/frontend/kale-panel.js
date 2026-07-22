@@ -12,6 +12,7 @@ const STYLE = `
     font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
   .bar { display:flex; align-items:center; gap:8px; height:56px; padding:0 16px;
     background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); }
+  .bar img.logo { width:28px; height:28px; border-radius:7px; background:#fff; object-fit:contain; padding:2px; box-sizing:border-box; flex:none; }
   .bar b { font-weight:600; font-size:18px; margin-right:8px; }
   .tabs { display:flex; gap:4px; }
   .tab { border:0; background:transparent; color:inherit; opacity:.8; font:inherit; font-weight:600;
@@ -74,7 +75,7 @@ class KalePanel extends HTMLElement {
     this._draft = { name: "", calendars: ["all"], match: { title_contains: "", event_type: "any", busy_only: false } };
     this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
-      <div class="bar"><b>Kale</b>
+      <div class="bar"><img class="logo" src="/kale_static/kale-icon.png" alt=""><b>Kale</b>
         <div class="tabs" id="tabs">
           <button class="tab" data-tab="cal">Calendar</button>
           <button class="tab" data-tab="accounts">Accounts</button>

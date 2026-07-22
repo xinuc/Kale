@@ -11,6 +11,7 @@ from homeassistant.setup import async_setup_component
 
 PANEL_URL_PATH = "kale"
 JS_URL = "/kale_static/kale-panel.js"
+ICON_URL = "/kale_static/kale-icon.png"
 
 
 async def async_register_panel(hass: HomeAssistant) -> None:
@@ -18,8 +19,12 @@ async def async_register_panel(hass: HomeAssistant) -> None:
     if "panel_custom" not in hass.config.components:
         await async_setup_component(hass, "panel_custom", {})
     js_path = Path(__file__).parent / "frontend" / "kale-panel.js"
+    icon_path = Path(__file__).parent / "brand" / "icon.png"
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(JS_URL, str(js_path), False)]
+        [
+            StaticPathConfig(JS_URL, str(js_path), False),
+            StaticPathConfig(ICON_URL, str(icon_path), False),
+        ]
     )
     await panel_custom.async_register_panel(
         hass,

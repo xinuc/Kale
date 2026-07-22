@@ -1,7 +1,7 @@
 {
   "domain": "kale",
   "name": "Kale",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "codeowners": ["@xinuc"],
   "config_flow": true,
   "dependencies": ["application_credentials"],
@@ -12,5 +12,5 @@
   "issue_tracker": "https://github.com/xinuc/kale/issues",
   "loggers": ["gcal_sync", "ical"],
   "quality_scale": "bronze",
-  "requirements": ["gcal-sync==9.1.0"]
+  "requirements": ["gcal-sync==8.0.0"]
 }
