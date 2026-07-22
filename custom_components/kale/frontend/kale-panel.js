@@ -39,6 +39,8 @@ const SVG = {
   menu: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/></svg>',
   filter: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M7 12h10M10 18h4" stroke-linecap="round"/></svg>',
   plus: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>',
+  edit: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.5 6.5l3 3" stroke-linecap="round"/></svg>',
+  trash: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
 const STYLE = `
@@ -186,6 +188,13 @@ const STYLE = `
   .pop__foot { display:flex; justify-content:flex-end; gap:12px; align-items:center; padding:12px 20px 18px; border-top:1px solid var(--line); margin-top:6px; }
   .pop__err { color:var(--danger); font-size:13px; padding:0 20px; }
   .ro-note { color:var(--muted); font-size:13px; padding:6px 20px 12px; font-style:italic; }
+  button.icon.danger:hover { color: var(--danger); }
+  .detail { padding: 4px 22px 22px; }
+  .detail__title { display:flex; align-items:flex-start; gap:12px; font-size:21px; font-weight:600; color:var(--ink); line-height:1.3; margin-bottom:10px; }
+  .detail__bar { width:14px; height:14px; border-radius:4px; flex:none; margin-top:6px; }
+  .detail__row { display:flex; align-items:flex-start; gap:14px; padding:9px 0; color:var(--muted); font-size:14px; }
+  .detail__row > svg { flex:none; color:var(--faint); margin-top:1px; }
+  .detail__desc { white-space:pre-wrap; word-break:break-word; }
   /* ---------- mobile layout (HA narrow view, or a narrow window) ---------- */
   .calbtn { display:none; border:1px solid var(--line-strong); background:var(--card); color:var(--muted);
     border-radius:9px; padding:8px 13px; font:inherit; font-weight:600; font-size:13px; cursor:pointer;
@@ -339,6 +348,7 @@ class KalePanel extends HTMLElement {
     this._q("#calFilter").onclick = () => this._q("#calSheet").classList.add("is-open");
     this._q("#calSheet").addEventListener("click", (e) => { if (e.target === this._q("#calSheet")) this._q("#calSheet").classList.remove("is-open"); });
     this._q("#calFab").onclick = () => this._openCreate(new Date(), 9, false);
+    this._setupSwipe(this._q(".cal-main"));
     await this._loadAndPaint();
   }
 
@@ -490,7 +500,24 @@ class KalePanel extends HTMLElement {
 
   _findEvent(id) { return this._events.find((e) => e.id === id); }
 
+  // Horizontal swipe navigates periods. Per request: swipe right → next, swipe left → previous.
+  // (Most calendars do the reverse; flip the sign below to switch.)
+  _setupSwipe(el) {
+    if (!el) return;
+    let sx = 0, sy = 0, st = 0;
+    el.addEventListener("touchstart", (ev) => { const t = ev.changedTouches[0]; sx = t.clientX; sy = t.clientY; st = Date.now(); }, { passive: true });
+    el.addEventListener("touchend", (ev) => {
+      const t = ev.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Date.now() - st < 600 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+        this._swiped = true;
+        setTimeout(() => { this._swiped = false; }, 400);
+        this._nav(dx > 0 ? 1 : -1);
+      }
+    }, { passive: true });
+  }
+
   _onMonthClick(e) {
+    if (this._swiped) return;
     const evEl = e.target.closest("[data-ev]");
     if (evEl) { const ev = this._findEvent(evEl.dataset.ev); if (ev) this._openEvent(ev, false); return; }
     const cell = e.target.closest(".daycell"); if (!cell) return;
@@ -499,6 +526,7 @@ class KalePanel extends HTMLElement {
   }
 
   _onTimeClick(e) {
+    if (this._swiped) return;
     const evEl = e.target.closest("[data-ev]");
     if (evEl) { const ev = this._findEvent(evEl.dataset.ev); if (ev) this._openEvent(ev, false); return; }
     const col = e.target.closest(".tg-col");
@@ -525,15 +553,55 @@ class KalePanel extends HTMLElement {
       isNew: !!isNew, id: ev.id, uid: ev.uid, origKey: ev.calendar_key, calendar_key: ev.calendar_key,
       title: ev.summary || "", all_day: !!ev.all_day, location: ev.location || "", description: ev.description || "",
       readOnly: !!ro && !isNew,
+      startDT: ev._start, endDT: ev._end,
       startDate: iso(ev._start), startTime: hm(ev._start),
       endDate: iso(ev.all_day ? new Date(ev._end.getTime() - 86400000) : ev._end), endTime: hm(ev._end),
     };
-    if (ev.all_day && !isNew) { /* end is exclusive; endDate already shifted back one day above */ }
     if (s.endDate < s.startDate) s.endDate = s.startDate;
     this._draftEvent = s;
-    this._renderEventDialog();
     this._q("#pop").classList.add("is-open");
-    setTimeout(() => { const t = this._q("#pop .pop__title"); if (t && !s.readOnly) t.focus(); }, 30);
+    // Existing events open as a read-only detail card (Edit switches to the form); new events go straight to the form.
+    if (s.isNew) this._renderEventDialog();
+    else this._renderEventDetail();
+  }
+
+  _fmtWhen(s) {
+    const start = s.startDT, end = s.endDT;
+    const full = (d) => DOWF[d.getDay()] + ", " + MONTHS[d.getMonth()] + " " + d.getDate();
+    const short = (d) => MONTHS[d.getMonth()].slice(0, 3) + " " + d.getDate();
+    if (s.all_day) {
+      const last = new Date(end.getTime() - 86400000); // exclusive end -> inclusive last day
+      return sameDay(start, last) ? "All day · " + full(start) : "All day · " + short(start) + " – " + short(last);
+    }
+    if (sameDay(start, end)) return full(start) + " · " + ft(start) + " – " + ft(end);
+    return short(start) + " " + ft(start) + " – " + short(end) + " " + ft(end);
+  }
+
+  _renderEventDetail() {
+    const s = this._draftEvent, col = this._col(s.calendar_key), ck = this._calIndex[s.calendar_key];
+    const calName = ck ? ck.name : "", email = ck ? (this._emailOf[ck.account_id] || "") : "";
+    const edit = !s.readOnly;
+    this._q("#pop").innerHTML = `
+      <div class="pop__card" role="dialog" aria-label="Event details">
+        <div class="pop__top">
+          <span class="grow"></span>
+          ${edit ? `<button class="icon" id="evEdit" title="Edit" aria-label="Edit">${SVG.edit}</button>` : ""}
+          ${edit ? `<button class="icon danger" id="evDelete" title="Delete" aria-label="Delete">${SVG.trash}</button>` : ""}
+          <button class="icon" id="evClose" title="Close" aria-label="Close">${SVG.x}</button>
+        </div>
+        <div class="detail">
+          <div class="detail__title"><span class="detail__bar" style="background:${col}"></span><span>${esc(s.title) || "(no title)"}</span></div>
+          <div class="detail__row">${SVG.clock}<span>${esc(this._fmtWhen(s))}</span></div>
+          <div class="detail__row">${SVG.cal}<span>${esc(calName)}${email ? ` · ${esc(email)}` : ""}${s.readOnly ? " (read-only)" : ""}</span></div>
+          ${s.location ? `<div class="detail__row">${SVG.pin}<span>${esc(s.location)}</span></div>` : ""}
+          ${s.description ? `<div class="detail__row">${SVG.text}<span class="detail__desc">${esc(s.description)}</span></div>` : ""}
+        </div>
+      </div>`;
+    this._q("#evClose").onclick = () => this._closeDialog();
+    if (edit) {
+      this._q("#evEdit").onclick = () => this._renderEventDialog();
+      this._q("#evDelete").onclick = () => this._deleteEvent();
+    }
   }
 
   _renderEventDialog() {
@@ -566,6 +634,7 @@ class KalePanel extends HTMLElement {
         </div>
       </div>`;
     const on = (id, ev, fn) => { const el = this._q("#" + id); if (el) el.addEventListener(ev, fn); };
+    setTimeout(() => { const t = this._q("#evTitle"); if (t && !s.readOnly) t.focus(); }, 30);
     on("evClose", "click", () => this._closeDialog());
     on("evCancel", "click", () => this._closeDialog());
     on("evTitle", "input", (e) => { s.title = e.target.value; });
