@@ -51,10 +51,22 @@ app can't safely ship shared ones). In [Google Cloud](https://console.cloud.goog
 1. Create a project and **enable the Google Calendar API**.
 2. **Google Auth Platform → Audience:** set publishing status to **In production**
    (Workspace accounts can use **Internal**). This avoids Google expiring your sign-in every 7 days.
-3. **Clients:** create an OAuth client of type **Web application**, add the redirect URL
-   `https://my.home-assistant.io/redirect/oauth`, and copy the Client ID + Secret.
+3. **Clients:** create an OAuth client of type **Web application**. Under **Authorized redirect URIs**
+   add this URL **exactly as written** — it is *not* your own instance address:
+
+   ```
+   https://my.home-assistant.io/redirect/oauth
+   ```
+
+   Then copy the Client ID + Secret. Home Assistant relays the Google sign-in through
+   `my.home-assistant.io`, which hands the result back to your instance — so registering your own
+   address (Nabu Casa, Tailscale, or a LAN URL) causes **`Error 400: redirect_uri_mismatch`**.
 4. In HA: **Settings → Devices & services → Add integration → Kale**, paste the Client ID/Secret,
    and sign in with Google. Repeat the sign-in for each account.
+
+> **Prefer not to route through `my.home-assistant.io`?** Remove the **My Home Assistant** integration;
+> Home Assistant then uses `https://<your-instance>/auth/external/callback` as the redirect URI (note
+> the path — `/auth/external/callback`, not `/redirect/oauth`). Register *that* in Google instead.
 
 ## Using it: automate off event titles
 

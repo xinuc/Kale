@@ -2,78 +2,195 @@
  * Kale sidebar panel — a self-contained custom element (no build step).
  * Talks to the integration over the WebSocket API and themes itself with
  * Home Assistant's own CSS variables, so it follows the active HA theme.
+ *
+ * The calendar (month / week / day, mini-calendar, per-calendar toggles,
+ * click-to-create, event edit/delete) is a faithful port of design/ux-mockups.html
+ * with the mockup's palette remapped onto HA theme vars and real data/CRUD wired in.
  */
 
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-const DOW = ["SUN","MON","TUE","WED","THU","FRI","SAT"];
+const DOWF = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const DOWS = ["SUN","MON","TUE","WED","THU","FRI","SAT"];
+const HH = 48; // px per hour in the time grid
+
+const SVG = {
+  prev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  next: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  x: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18" stroke-linecap="round"/></svg>',
+  clock: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pin: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 21s7-5.7 7-11a7 7 0 1 0-14 0c0 5.3 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  cal: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 9h18M8 3v4M16 3v4" stroke-linecap="round"/></svg>',
+  text: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M4 12h16M4 17h10" stroke-linecap="round"/></svg>',
+  check: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="M5 12l5 5L20 6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
 
 const STYLE = `
-  :host { display:block; height:100%; background: var(--primary-background-color); color: var(--primary-text-color);
-    font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
+  :host {
+    display:block; height:100%; overflow:auto;
+    /* mockup palette remapped onto HA theme vars (so it follows the active theme) */
+    --card: var(--card-background-color, #fff);
+    --card-2: var(--secondary-background-color, #f5f6f5);
+    --ink: var(--primary-text-color, #16201a);
+    --muted: var(--secondary-text-color, #5d675f);
+    --faint: var(--disabled-text-color, #8a938c);
+    --line: var(--divider-color, #e0e5e1);
+    --line-strong: var(--divider-color, #cfd6d0);
+    --kale: #3f9d5a; --kale-600:#348a4d; --kale-050: color-mix(in srgb, #3f9d5a 15%, transparent);
+    --danger: var(--error-color, #c0392b);
+    --shadow: var(--ha-card-box-shadow, 0 1px 2px rgba(0,0,0,.08), 0 4px 14px rgba(0,0,0,.05));
+    background: var(--primary-background-color); color: var(--ink);
+    font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif);
+  }
+  * { box-sizing: border-box; }
   .bar { display:flex; align-items:center; gap:8px; height:56px; padding:0 16px;
-    background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); }
-  .bar img.logo { width:28px; height:28px; border-radius:7px; background:#fff; object-fit:contain; padding:2px; box-sizing:border-box; flex:none; }
+    background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); position:sticky; top:0; z-index:20; }
+  .bar img.logo { width:28px; height:28px; border-radius:7px; background:#fff; object-fit:contain; padding:2px; flex:none; }
   .bar b { font-weight:600; font-size:18px; margin-right:8px; }
   .tabs { display:flex; gap:4px; }
-  .tab { border:0; background:transparent; color:inherit; opacity:.8; font:inherit; font-weight:600;
-    padding:8px 14px; border-radius:8px; cursor:pointer; }
+  .tab { border:0; background:transparent; color:inherit; opacity:.8; font:inherit; font-weight:600; padding:8px 14px; border-radius:8px; cursor:pointer; }
   .tab:hover { opacity:1; background: rgba(255,255,255,.12); }
   .tab[aria-selected="true"] { opacity:1; background: rgba(255,255,255,.2); }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 16px 60px; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 18px 16px 60px; }
   h2 { font-size:20px; font-weight:600; margin:0 0 4px; }
-  p.sub { color: var(--secondary-text-color); margin:0 0 18px; font-size:14px; }
-  .card { background: var(--card-background-color); border:1px solid var(--divider-color);
-    border-radius:12px; box-shadow: var(--ha-card-box-shadow, 0 2px 4px rgba(0,0,0,.06)); margin-bottom:16px; }
-  .row { display:flex; align-items:center; gap:12px; padding:12px 16px; border-top:1px solid var(--divider-color); }
+  p.sub { color: var(--muted); margin:0 0 18px; font-size:14px; }
+  .card { background: var(--card); border:1px solid var(--line); border-radius:12px; box-shadow: var(--shadow); margin-bottom:16px; }
+  .row { display:flex; align-items:center; gap:12px; padding:12px 16px; border-top:1px solid var(--line); }
   .row:first-child { border-top:0; }
   .dot { width:14px; height:14px; border-radius:4px; flex:none; }
   .grow { flex:1; min-width:0; }
-  .muted { color: var(--secondary-text-color); font-size:13px; }
-  .badge { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; padding:2px 7px;
-    border-radius:6px; background: var(--secondary-background-color); color: var(--secondary-text-color); }
-  button.btn { border:1px solid var(--primary-color); background: var(--primary-color); color: var(--text-primary-color,#fff);
-    border-radius:8px; padding:8px 14px; font:inherit; font-weight:600; cursor:pointer; }
-  button.btn.ghost { background:transparent; color: var(--primary-color); }
-  button.icon { border:0; background:transparent; color: var(--secondary-text-color); cursor:pointer; padding:6px; border-radius:6px; font-size:16px; }
-  button.icon:hover { color: var(--error-color, #db4437); }
-  input, select { font:inherit; color: var(--primary-text-color); background: var(--card-background-color);
-    border:1px solid var(--divider-color); border-radius:8px; padding:8px 10px; width:100%; box-sizing:border-box; }
+  .muted { color: var(--muted); font-size:13px; }
+  .badge { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; padding:2px 7px; border-radius:6px; background: var(--card-2); color: var(--muted); }
+  .btn { border:1px solid var(--kale); background: var(--kale); color:#fff; border-radius:8px; padding:8px 14px; font:inherit; font-weight:600; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+  .btn.ghost { background:transparent; color: var(--kale); }
+  .btn.sm { padding:6px 11px; font-size:13px; }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
+  button.icon { border:0; background:transparent; color: var(--muted); cursor:pointer; padding:6px; border-radius:6px; font-size:16px; line-height:0; }
+  button.icon:hover { color: var(--ink); background: var(--card-2); }
+  input, select, textarea { font:inherit; color: var(--ink); background: var(--card); border:1px solid var(--line-strong); border-radius:8px; padding:8px 10px; }
+  input:focus, select:focus, textarea:focus { outline:2px solid var(--kale-050); border-color: var(--kale); }
   label.f { display:block; margin-bottom:12px; }
-  label.f span { display:block; font-size:12px; font-weight:600; color: var(--secondary-text-color); margin-bottom:4px; }
+  label.f > span { display:block; font-size:12px; font-weight:600; color: var(--muted); margin-bottom:4px; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; }
-  .chip { border:1px solid var(--divider-color); background:transparent; color: var(--secondary-text-color);
-    border-radius:999px; padding:5px 11px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px; }
-  .chip[aria-pressed="true"] { border-color: var(--primary-color); color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
+  .chip { border:1px solid var(--line-strong); background:transparent; color: var(--muted); border-radius:999px; padding:5px 11px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px; }
+  .chip[aria-pressed="true"] { border-color: var(--kale); color: var(--kale); background: var(--kale-050); }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-  .cal-tools { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
-  .cal-tools h2 { margin:0; }
-  .month { display:grid; grid-template-columns:repeat(7,1fr); border:1px solid var(--divider-color); border-radius:12px; overflow:hidden; background: var(--card-background-color); }
-  .dow { padding:8px; text-align:center; font-size:11px; font-weight:700; color: var(--secondary-text-color); background: var(--secondary-background-color); }
-  .day { min-height:96px; border-top:1px solid var(--divider-color); border-left:1px solid var(--divider-color); padding:4px 5px; overflow:hidden; }
-  .day:nth-child(7n+1) { border-left:0; }
-  .daynum { font-size:12px; color: var(--secondary-text-color); }
-  .day.today .daynum { background: var(--primary-color); color:#fff; border-radius:50%; padding:1px 6px; }
-  .day.other { background: var(--secondary-background-color); opacity:.6; }
-  .ev { display:flex; align-items:center; gap:5px; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
-  .ev .dot { width:8px; height:8px; border-radius:50%; }
-  .empty { color: var(--secondary-text-color); text-align:center; padding:28px; font-style:italic; }
-  @media (max-width:640px){ .grid2{grid-template-columns:1fr} .day{min-height:76px} }
+  .empty { color: var(--muted); text-align:center; padding:28px; font-style:italic; }
+
+  /* ---------- calendar toolbar ---------- */
+  .cal-toolbar { display:flex; align-items:center; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
+  .cal-title { font-size:20px; font-weight:700; letter-spacing:-.2px; min-width:150px; }
+  .cal-nav { display:flex; gap:4px; }
+  .cal-nav button { width:34px; height:34px; border-radius:9px; border:1px solid var(--line-strong); background:var(--card); color:var(--muted); display:grid; place-items:center; cursor:pointer; }
+  .cal-nav button:hover { color:var(--ink); border-color:var(--kale); }
+  .seg { display:flex; background:var(--card-2); border:1px solid var(--line); border-radius:10px; padding:3px; gap:2px; margin-left:auto; }
+  .seg__b { border:0; background:transparent; color:var(--muted); font:inherit; font-weight:600; font-size:13px; padding:6px 13px; border-radius:7px; cursor:pointer; }
+  .seg__b.is-on { background:var(--card); color:var(--ink); box-shadow:var(--shadow); }
+
+  /* ---------- layout: rail + main ---------- */
+  .cal-layout { display:grid; grid-template-columns:214px 1fr; gap:18px; align-items:start; }
+  .cal-rail { display:flex; flex-direction:column; gap:20px; }
+  .mini__h { font-weight:700; font-size:13px; margin-bottom:8px; }
+  .mini__grid { display:grid; grid-template-columns:repeat(7,1fr); gap:1px; text-align:center; }
+  .mini__dow { font-size:10px; color:var(--faint); font-weight:700; padding:3px 0; }
+  .mini__d { font-size:11px; color:var(--muted); padding:4px 0; border-radius:6px; cursor:pointer; font-variant-numeric:tabular-nums; }
+  .mini__d:hover { background:var(--card-2); }
+  .mini__d.is-out { color:var(--faint); opacity:.5; }
+  .mini__d.is-today { background:var(--kale); color:#fff; font-weight:700; }
+  .mycals__h { font-size:11px; font-weight:700; letter-spacing:.5px; text-transform:uppercase; color:var(--faint); margin-bottom:8px; }
+  .mycals__acct { font-size:11.5px; color:var(--muted); font-weight:600; margin:13px 0 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mycals__acct:first-child { margin-top:0; }
+  .mycal { display:flex; align-items:center; gap:9px; padding:5px 4px; width:100%; border:0; background:transparent; border-radius:7px; text-align:left; cursor:pointer; color:var(--ink); }
+  .mycal:hover { background:var(--card-2); }
+  .mccheck { width:16px; height:16px; border:2px solid var(--muted); border-radius:5px; display:grid; place-items:center; color:#fff; flex:none; }
+  .mycal__n { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* ---------- month grid ---------- */
+  .cal-main { border:1px solid var(--line); border-radius:14px; overflow:hidden; background:var(--card); box-shadow:var(--shadow); }
+  .cal-dow { display:grid; grid-template-columns:repeat(7,1fr); border-bottom:1px solid var(--line); background:var(--card-2); }
+  .cal-dow span { padding:9px 8px; text-align:center; font-size:11px; font-weight:700; letter-spacing:.5px; color:var(--faint); }
+  .cal-grid { display:grid; grid-template-columns:repeat(7,1fr); }
+  .daycell { min-height:114px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); padding:6px 5px 8px; display:flex; flex-direction:column; gap:2px; overflow:hidden; cursor:pointer; }
+  .daycell:nth-child(7n) { border-right:0; }
+  .daynum { font-size:12.5px; font-weight:600; color:var(--muted); width:24px; height:24px; display:grid; place-items:center; border-radius:50%; margin-left:2px; }
+  .daycell.is-today .daynum { background:var(--kale); color:#fff; }
+  .daycell.is-other { background: color-mix(in srgb, var(--card-2) 55%, transparent); }
+  .daycell.is-other .daynum { opacity:.5; }
+  .ev { display:flex; align-items:center; gap:5px; font-size:11.5px; line-height:1.35; padding:1.5px 4px; border-radius:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; color:var(--ink); }
+  .ev:hover { background:var(--card-2); }
+  .ev-dot { width:7px; height:7px; border-radius:50%; flex:none; }
+  .ev-time { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .ev--allday { color:#fff !important; font-weight:600; padding:2.5px 7px; }
+  .ev--allday .ev-dot { display:none; }
+  .ev-more { font-size:11px; color:var(--faint); font-weight:600; padding:1px 4px; cursor:pointer; }
+  .ev-more:hover { color:var(--kale); }
+
+  /* ---------- time grid (week / day) ---------- */
+  .tg { display:flex; flex-direction:column; max-height:660px; }
+  .tg-head { display:grid; border-bottom:1px solid var(--line); background:var(--card-2); }
+  .tgh { padding:7px 4px 9px; text-align:center; border-left:1px solid var(--line); }
+  .tgh small { display:block; font-size:10.5px; font-weight:700; letter-spacing:.4px; color:var(--faint); }
+  .tgh b { font-size:19px; font-weight:600; color:var(--ink); display:inline-grid; place-items:center; min-width:34px; height:34px; border-radius:50%; margin-top:3px; }
+  .tgh.is-today b { background:var(--kale); color:#fff; }
+  .tg-allday { display:grid; border-bottom:1px solid var(--line); min-height:30px; max-height:82px; overflow-y:auto; }
+  .tg-allday .gut { display:flex; align-items:center; justify-content:flex-end; padding:4px 6px; font-size:9.5px; color:var(--faint); letter-spacing:.3px; font-weight:700; }
+  .tg-adcol { border-left:1px solid var(--line); padding:3px; display:flex; flex-direction:column; gap:2px; }
+  .tg-scroll { overflow-y:auto; flex:1; }
+  .tg-body { display:grid; position:relative; }
+  .tg-gut .hr { height:48px; text-align:right; padding-right:8px; font-size:10.5px; color:var(--faint); font-variant-numeric:tabular-nums; }
+  .tg-gut .hr span { position:relative; top:-7px; }
+  .tg-col { position:relative; border-left:1px solid var(--line); background-image:linear-gradient(var(--line) 1px, transparent 1px); background-size:100% 48px; cursor:pointer; }
+  .tg-col:hover { background-color: color-mix(in srgb, var(--kale-050) 45%, transparent); }
+  .tgev { position:absolute; border-radius:6px; padding:2px 6px; font-size:11.5px; overflow:hidden; color:#fff; cursor:pointer; box-shadow:0 1px 3px rgba(0,0,0,.28); line-height:1.25; }
+  .tgev b { font-weight:600; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tgev .t { opacity:.9; font-size:10px; }
+  .nowline { position:absolute; left:0; right:0; border-top:2px solid #e5484d; z-index:6; pointer-events:none; }
+  .nowline i { position:absolute; width:9px; height:9px; border-radius:50%; background:#e5484d; left:-3px; top:-5.5px; }
+
+  /* ---------- event dialog ---------- */
+  .pop { position:fixed; inset:0; z-index:60; display:none; place-items:center; padding:20px; background: color-mix(in srgb, #0a0f0b 45%, transparent); }
+  .pop.is-open { display:grid; }
+  .pop__card { background:var(--card); border:1px solid var(--line); border-radius:16px; width:100%; max-width:520px; box-shadow:0 24px 60px rgba(0,0,0,.42); max-height:92vh; overflow:auto; }
+  .pop__top { display:flex; align-items:center; padding:10px 14px; gap:8px; }
+  .pop__title { width:100%; border:0; border-bottom:2px solid var(--kale); background:transparent; font-size:20px; font-weight:600; padding:8px 2px 10px; color:var(--ink); border-radius:0; }
+  .pop__title:focus { outline:0; }
+  .prow { display:flex; align-items:flex-start; gap:14px; padding:10px 20px; color:var(--muted); font-size:14px; }
+  .prow > svg { flex:none; color:var(--faint); margin-top:2px; }
+  .prow .inline { flex:1; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .prow input[type=text], .prow textarea { width:100%; }
+  .pop__foot { display:flex; justify-content:flex-end; gap:12px; align-items:center; padding:12px 20px 18px; border-top:1px solid var(--line); margin-top:6px; }
+  .pop__err { color:var(--danger); font-size:13px; padding:0 20px; }
+  .ro-note { color:var(--muted); font-size:13px; padding:6px 20px 12px; font-style:italic; }
+  @media (max-width:820px){ .cal-layout{grid-template-columns:1fr} .cal-rail{flex-direction:row; flex-wrap:wrap; gap:24px} .mini{display:none} .daycell{min-height:88px} .seg{margin-left:0} }
 `;
 
+/* ---------- pure helpers ---------- */
+function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function pad2(n){ return (n<10?"0":"")+n; }
+function iso(d){ return d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate()); }
+function hm(d){ return pad2(d.getHours())+":"+pad2(d.getMinutes()); }
+function parseDate(s){ const p=String(s).slice(0,10).split("-"); return new Date(+p[0],(+p[1])-1,+p[2]); }
+function sameDay(a,b){ return a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate(); }
+function ft(d){ const h=d.getHours(),m=d.getMinutes(),ap=h<12?"am":"pm",hh=h%12||12; return m?hh+":"+pad2(m)+ap:hh+ap; }
+function rangeLabel(a,b){ const m1=MONTHS[a.getMonth()].slice(0,3),m2=MONTHS[b.getMonth()].slice(0,3);
+  return a.getMonth()===b.getMonth()?m1+" "+a.getDate()+" – "+b.getDate()+", "+b.getFullYear():m1+" "+a.getDate()+" – "+m2+" "+b.getDate()+", "+b.getFullYear(); }
+function packLanes(evs){ const lanes=[],res={}; evs.forEach((x)=>{ const s=x._start.getTime(),en=s+x._dur*60000; let placed=false;
+  for(let i=0;i<lanes.length;i++){ if(lanes[i]<=s){ lanes[i]=en; res[x.id]={idx:i}; placed=true; break; } }
+  if(!placed){ res[x.id]={idx:lanes.length}; lanes.push(en); } });
+  const n=lanes.length||1; Object.keys(res).forEach((k)=>{ res[k].count=n; }); return res; }
+
 class KalePanel extends HTMLElement {
-  set hass(hass) {
-    const first = !this._hass;
-    this._hass = hass;
-    if (first && this.isConnected) this._boot();
-  }
+  set hass(hass) { const first = !this._hass; this._hass = hass; if (first && this.isConnected) this._boot(); }
   connectedCallback() { if (this._hass && !this._booted) this._boot(); }
 
   _boot() {
     this._booted = true;
     this._tab = "cal";
+    this._mode = "month";
     this._view = new Date();
-    this._draft = { name: "", calendars: ["all"], match: { title_contains: "", event_type: "any", busy_only: false } };
-    this.attachShadow({ mode: "open" });
+    this._visible = null;          // Set of visible calendar keys (null until loaded)
+    this._events = [];             // normalized events for the current range
+    this._draft = { name:"", calendars:["all"], match:{ title_contains:"", event_type:"any", busy_only:false } };
+    this.attachShadow({ mode:"open" });
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
       <div class="bar"><img class="logo" src="/kale_static/kale-icon.png" alt=""><b>Kale</b>
         <div class="tabs" id="tabs">
@@ -90,75 +207,372 @@ class KalePanel extends HTMLElement {
   }
 
   _ws(msg) { return this._hass.callWS(msg); }
+  _q(sel) { return this.shadowRoot.querySelector(sel); }
+  _qa(sel) { return Array.from(this.shadowRoot.querySelectorAll(sel)); }
   get _c() { return this.shadowRoot.getElementById("content"); }
 
   _go(tab) {
     this._tab = tab;
-    this.shadowRoot.querySelectorAll(".tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+    this._qa(".tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
     if (tab === "cal") this._renderCalendar();
     else if (tab === "accounts") this._renderAccounts();
     else this._renderFilters();
   }
 
-  // ---------- Calendar ----------
+  // =====================================================================
+  //  Calendar
+  // =====================================================================
   async _renderCalendar() {
-    const y = this._view.getFullYear(), m = this._view.getMonth();
-    const first = new Date(y, m, 1), start = new Date(y, m, 1 - first.getDay());
-    const weeks = Math.ceil((first.getDay() + new Date(y, m + 1, 0).getDate()) / 7);
-    const rangeEnd = new Date(start.getFullYear(), start.getMonth(), start.getDate() + weeks * 7);
-    let events = [];
-    try {
-      events = await this._ws({ type: "kale/calendar/events", start: start.toISOString(), end: rangeEnd.toISOString() });
-    } catch (err) { /* show empty */ }
-    const byDay = {};
-    for (const ev of events) {
-      const k = new Date(ev.start).toDateString();
-      (byDay[k] = byDay[k] || []).push(ev);
-    }
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    let cells = "";
-    for (let i = 0; i < weeks * 7; i++) {
-      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
-      const other = d.getMonth() !== m, isToday = d.getTime() === today.getTime();
-      const evs = (byDay[d.toDateString()] || []).slice(0, 3).map((ev) => {
-        const t = ev.all_day ? "" : new Date(ev.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " ";
-        return `<div class="ev"><span class="dot" style="background:${ev.color || "var(--primary-color)"}"></span>${t}${esc(ev.summary)}</div>`;
-      }).join("");
-      cells += `<div class="day ${other ? "other" : ""} ${isToday ? "today" : ""}"><span class="daynum">${d.getDate()}</span>${evs}</div>`;
-    }
+    // Load account + calendar metadata (colors, read-only, emails).
+    let accounts = [], calendars = [];
+    try { [accounts, calendars] = await Promise.all([this._ws({ type:"kale/accounts" }), this._ws({ type:"kale/calendars" })]); }
+    catch (err) { this._c.innerHTML = `<div class="empty">Could not load calendars.</div>`; return; }
+    if (this._tab !== "cal") return;
+    this._emailOf = {}; accounts.forEach((a) => { this._emailOf[a.account_id] = a.email; });
+    this._calIndex = {}; this._cals = calendars;
+    calendars.forEach((c) => { this._calIndex[c.key] = c; });
+    if (this._visible === null) this._visible = new Set(calendars.map((c) => c.key));
+
     this._c.innerHTML = `
-      <div class="cal-tools">
-        <button class="btn ghost" id="today">Today</button>
-        <button class="icon" id="prev">‹</button><button class="icon" id="next">›</button>
-        <h2>${MONTHS[m]} ${y}</h2>
+      <div class="cal-toolbar">
+        <button class="btn ghost" id="calToday">Today</button>
+        <div class="cal-nav"><button id="calPrev">${SVG.prev}</button><button id="calNext">${SVG.next}</button></div>
+        <div class="cal-title" id="calTitle"></div>
+        <div class="seg" id="calSeg">
+          <button class="seg__b" data-view="month">Month</button>
+          <button class="seg__b" data-view="week">Week</button>
+          <button class="seg__b" data-view="day">Day</button>
+        </div>
       </div>
-      <div class="month">${DOW.map((x) => `<div class="dow">${x}</div>`).join("")}${cells}</div>`;
-    this._c.querySelector("#prev").onclick = () => { this._view = new Date(y, m - 1, 1); this._renderCalendar(); };
-    this._c.querySelector("#next").onclick = () => { this._view = new Date(y, m + 1, 1); this._renderCalendar(); };
-    this._c.querySelector("#today").onclick = () => { this._view = new Date(); this._renderCalendar(); };
+      <div class="cal-layout">
+        <div class="cal-rail">
+          <div class="mini" id="mini"></div>
+          <div><div class="mycals__h">My calendars</div><div id="calToggles"></div></div>
+        </div>
+        <div class="cal-main">
+          <div id="calMonth"><div class="cal-dow">${DOWS.map((x)=>`<span>${x}</span>`).join("")}</div><div class="cal-grid" id="calGrid"></div></div>
+          <div id="calTime"></div>
+        </div>
+      </div>
+      <div class="pop" id="pop"></div>`;
+
+    this._q("#calPrev").onclick = () => this._nav(-1);
+    this._q("#calNext").onclick = () => this._nav(1);
+    this._q("#calToday").onclick = () => { this._view = new Date(); this._loadAndPaint(); };
+    this._qa(".seg__b").forEach((b) => b.onclick = () => { this._mode = b.dataset.view; this._loadAndPaint(); });
+    this._q("#pop").addEventListener("click", (e) => { if (e.target === this._q("#pop")) this._closeDialog(); });
+    this._q("#calGrid").addEventListener("click", (e) => this._onMonthClick(e));
+    this._q("#calTime").addEventListener("click", (e) => this._onTimeClick(e));
+    await this._loadAndPaint();
   }
 
-  // ---------- Accounts ----------
+  _range() {
+    const v = this._view;
+    if (this._mode === "month") {
+      const y = v.getFullYear(), m = v.getMonth();
+      const start = new Date(y, m, 1 - new Date(y, m, 1).getDay());
+      const weeks = Math.ceil((new Date(y, m, 1).getDay() + new Date(y, m + 1, 0).getDate()) / 7);
+      return [start, new Date(start.getFullYear(), start.getMonth(), start.getDate() + weeks * 7)];
+    }
+    if (this._mode === "week") {
+      const days = this._weekDays();
+      return [days[0], new Date(days[6].getFullYear(), days[6].getMonth(), days[6].getDate() + 1)];
+    }
+    return [new Date(v.getFullYear(), v.getMonth(), v.getDate()), new Date(v.getFullYear(), v.getMonth(), v.getDate() + 1)];
+  }
+
+  _weekDays() {
+    const v = this._view, s = new Date(v.getFullYear(), v.getMonth(), v.getDate() - v.getDay()), r = [];
+    for (let i = 0; i < 7; i++) r.push(new Date(s.getFullYear(), s.getMonth(), s.getDate() + i));
+    return r;
+  }
+
+  async _loadAndPaint() {
+    const [start, end] = this._range();
+    try {
+      const raw = await this._ws({ type:"kale/calendar/events", start:start.toISOString(), end:end.toISOString() });
+      this._events = raw.map((ev) => {
+        ev._start = ev.all_day ? parseDate(ev.start) : new Date(ev.start);
+        ev._end = ev.all_day ? parseDate(ev.end) : new Date(ev.end);
+        ev._dur = Math.max(15, (ev._end - ev._start) / 60000);
+        return ev;
+      });
+    } catch (err) { this._events = []; }
+    this._paint();
+  }
+
+  _visibleEvents() { return this._events.filter((e) => this._visible.has(e.calendar_key)); }
+
+  _paint() {
+    if (!this._q("#calMonth")) return;
+    const month = this._mode === "month";
+    this._qa(".seg__b").forEach((b) => b.classList.toggle("is-on", b.dataset.view === this._mode));
+    this._q("#calMonth").style.display = month ? "" : "none";
+    this._q("#calTime").style.display = month ? "none" : "";
+    if (month) { this._q("#calTitle").textContent = MONTHS[this._view.getMonth()] + " " + this._view.getFullYear(); this._renderGrid(); }
+    else if (this._mode === "week") { const wd = this._weekDays(); this._q("#calTitle").textContent = rangeLabel(wd[0], wd[6]); this._renderTimeGrid(wd); }
+    else { const v = this._view; this._q("#calTitle").textContent = DOWF[v.getDay()] + ", " + MONTHS[v.getMonth()].slice(0,3) + " " + v.getDate(); this._renderTimeGrid([new Date(v)]); }
+    this._renderMini();
+    this._renderToggles();
+  }
+
+  _evRow(e) {
+    const c = e.color || "var(--kale)";
+    if (e.all_day) return `<div class="ev ev--allday" data-ev="${e.id}" style="background:${c}">${esc(e.summary)}</div>`;
+    return `<div class="ev" data-ev="${e.id}"><span class="ev-dot" style="background:${c}"></span><span class="ev-time">${ft(e._start)}</span> ${esc(e.summary)}</div>`;
+  }
+
+  _renderGrid() {
+    const v = this._view, y = v.getFullYear(), m = v.getMonth();
+    const sd = new Date(y, m, 1).getDay(), start = new Date(y, m, 1 - sd);
+    const today = new Date(); today.setHours(0,0,0,0);
+    const dim = new Date(y, m + 1, 0).getDate(), weeks = Math.ceil((sd + dim) / 7);
+    const evs = this._visibleEvents();
+    let html = "";
+    for (let i = 0; i < weeks * 7; i++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      const dayEvs = evs.filter((x) => sameDay(x._start, d)).sort((a, b) => (b.all_day - a.all_day) || (a._start - b._start));
+      const shown = dayEvs.slice(0, 3), more = dayEvs.length - shown.length;
+      let rows = shown.map((e) => this._evRow(e)).join("");
+      if (more > 0) rows += `<div class="ev-more">+${more} more</div>`;
+      html += `<div class="daycell${d.getMonth() !== m ? " is-other" : ""}${d.getTime() === today.getTime() ? " is-today" : ""}" data-date="${iso(d)}"><span class="daynum">${d.getDate()}</span>${rows}</div>`;
+    }
+    this._q("#calGrid").innerHTML = html;
+  }
+
+  _renderTimeGrid(days) {
+    const gtc = "58px repeat(" + days.length + ",minmax(0,1fr))";
+    const today = new Date(); today.setHours(0,0,0,0);
+    const evs = this._visibleEvents();
+    const head = `<div class="tg-head" style="grid-template-columns:${gtc}"><div></div>` + days.map((d) =>
+      `<div class="tgh${d.getTime() === today.getTime() ? " is-today" : ""}"><small>${DOWS[d.getDay()]}</small><b>${d.getDate()}</b></div>`).join("") + `</div>`;
+    const allday = `<div class="tg-allday" style="grid-template-columns:${gtc}"><div class="gut">all-day</div>` + days.map((d) => {
+      const de = evs.filter((x) => x.all_day && sameDay(x._start, d));
+      return `<div class="tg-adcol">` + de.map((x) => `<div class="ev ev--allday" data-ev="${x.id}" style="background:${x.color || "var(--kale)"}">${esc(x.summary)}</div>`).join("") + `</div>`;
+    }).join("") + `</div>`;
+    let gut = `<div class="tg-gut">`; for (let h = 0; h < 24; h++) gut += `<div class="hr"><span>${h === 0 ? "" : (h % 12 || 12) + " " + (h < 12 ? "AM" : "PM")}</span></div>`; gut += `</div>`;
+    const cols = days.map((d) => {
+      const de = evs.filter((x) => !x.all_day && sameDay(x._start, d)).sort((a, b) => a._start - b._start);
+      const lanes = packLanes(de);
+      const inner = de.map((x) => {
+        const top = (x._start.getHours() + x._start.getMinutes() / 60) * HH, hgt = Math.max(x._dur / 60 * HH - 2, 17);
+        const L = lanes[x.id], w = 100 / L.count, left = L.idx * w;
+        return `<div class="tgev" data-ev="${x.id}" style="top:${top}px;height:${hgt}px;left:calc(${left}% + 2px);width:calc(${w}% - 4px);background:${x.color || "var(--kale)"}"><b>${esc(x.summary)}</b><span class="t">${ft(x._start)}</span></div>`;
+      }).join("");
+      let nl = ""; if (d.getTime() === today.getTime()) { const now = new Date(); nl = `<div class="nowline" style="top:${(now.getHours() + now.getMinutes() / 60) * HH}px"><i></i></div>`; }
+      return `<div class="tg-col" data-date="${iso(d)}" style="height:${24 * HH}px">${inner}${nl}</div>`;
+    }).join("");
+    this._q("#calTime").innerHTML = `<div class="tg"><style>.tg-col{background-size:100% ${HH}px}</style>${head}${allday}<div class="tg-scroll"><div class="tg-body" style="grid-template-columns:${gtc};height:${24 * HH}px">${gut}${cols}</div></div></div>`;
+    const sc = this._q("#calTime .tg-scroll"); if (sc) sc.scrollTop = 7 * HH - 16;
+  }
+
+  _renderMini() {
+    const v = this._view, y = v.getFullYear(), m = v.getMonth();
+    const start = new Date(y, m, 1 - new Date(y, m, 1).getDay());
+    const today = new Date(); today.setHours(0,0,0,0);
+    let h = `<div class="mini__h">${MONTHS[m]} ${y}</div><div class="mini__grid">`;
+    ["S","M","T","W","T","F","S"].forEach((x) => { h += `<span class="mini__dow">${x}</span>`; });
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      h += `<span class="mini__d${d.getMonth() !== m ? " is-out" : ""}${d.getTime() === today.getTime() ? " is-today" : ""}" data-date="${iso(d)}">${d.getDate()}</span>`;
+    }
+    const mini = this._q("#mini"); if (!mini) return;
+    mini.innerHTML = h + `</div>`;
+    mini.querySelectorAll(".mini__d").forEach((el) => el.onclick = () => { this._view = parseDate(el.dataset.date); this._loadAndPaint(); });
+  }
+
+  _renderToggles() {
+    const wrap = this._q("#calToggles"); if (!wrap) return;
+    const byAcct = {};
+    this._cals.forEach((c) => { (byAcct[c.account_id] = byAcct[c.account_id] || []).push(c); });
+    let html = "";
+    Object.keys(byAcct).forEach((aid) => {
+      html += `<div class="mycals__acct">${esc(this._emailOf[aid] || aid)}</div>`;
+      html += byAcct[aid].map((c) => {
+        const on = this._visible.has(c.key);
+        return `<button class="mycal" data-vis="${c.key}"><span class="mccheck${on ? " is-on" : ""}" style="border-color:${c.color};background:${on ? c.color : "transparent"}">${on ? SVG.check : ""}</span><span class="mycal__n">${esc(c.name)}</span></button>`;
+      }).join("");
+    });
+    wrap.innerHTML = html;
+    wrap.querySelectorAll(".mycal").forEach((b) => b.onclick = () => {
+      const k = b.dataset.vis;
+      if (this._visible.has(k)) this._visible.delete(k); else this._visible.add(k);
+      this._paint();
+    });
+  }
+
+  _nav(dir) {
+    const v = this._view;
+    if (this._mode === "month") this._view = new Date(v.getFullYear(), v.getMonth() + dir, Math.min(v.getDate(), 15));
+    else if (this._mode === "week") this._view = new Date(v.getFullYear(), v.getMonth(), v.getDate() + 7 * dir);
+    else this._view = new Date(v.getFullYear(), v.getMonth(), v.getDate() + dir);
+    this._loadAndPaint();
+  }
+
+  _findEvent(id) { return this._events.find((e) => e.id === id); }
+
+  _onMonthClick(e) {
+    const evEl = e.target.closest("[data-ev]");
+    if (evEl) { const ev = this._findEvent(evEl.dataset.ev); if (ev) this._openEvent(ev, false); return; }
+    const cell = e.target.closest(".daycell"); if (!cell) return;
+    if (e.target.closest(".ev-more") || e.target.closest(".daynum")) { this._view = parseDate(cell.dataset.date); this._mode = "day"; this._loadAndPaint(); return; }
+    this._openCreate(parseDate(cell.dataset.date), null, true);
+  }
+
+  _onTimeClick(e) {
+    const evEl = e.target.closest("[data-ev]");
+    if (evEl) { const ev = this._findEvent(evEl.dataset.ev); if (ev) this._openEvent(ev, false); return; }
+    const col = e.target.closest(".tg-col");
+    if (col) { const r = col.getBoundingClientRect(); const hr = Math.max(0, Math.min(23, Math.floor((e.clientY - r.top) / HH))); this._openCreate(parseDate(col.dataset.date), hr, false); }
+  }
+
+  // ---------- event create / edit dialog ----------
+  _writableCals() { return this._cals.filter((c) => !c.read_only); }
+
+  _openCreate(day, hour, allDay) {
+    const w = this._writableCals();
+    const start = new Date(day); if (!allDay) start.setHours(hour == null ? 9 : hour, 0, 0, 0);
+    const end = new Date(start); if (allDay) end.setDate(end.getDate()); else end.setHours(end.getHours() + 1);
+    this._openEvent({
+      isNew: true, id: null, uid: null, calendar_key: w.length ? w[0].key : null,
+      summary: "", all_day: allDay, location: "", description: "",
+      _start: start, _end: end, read_only: false,
+    }, true);
+  }
+
+  _openEvent(ev, isNew) {
+    const ro = ev.read_only || (this._calIndex[ev.calendar_key] && this._calIndex[ev.calendar_key].read_only);
+    const s = {
+      isNew: !!isNew, id: ev.id, uid: ev.uid, origKey: ev.calendar_key, calendar_key: ev.calendar_key,
+      title: ev.summary || "", all_day: !!ev.all_day, location: ev.location || "", description: ev.description || "",
+      readOnly: !!ro && !isNew,
+      startDate: iso(ev._start), startTime: hm(ev._start),
+      endDate: iso(ev.all_day ? new Date(ev._end.getTime() - 86400000) : ev._end), endTime: hm(ev._end),
+    };
+    if (ev.all_day && !isNew) { /* end is exclusive; endDate already shifted back one day above */ }
+    if (s.endDate < s.startDate) s.endDate = s.startDate;
+    this._draftEvent = s;
+    this._renderEventDialog();
+    this._q("#pop").classList.add("is-open");
+    setTimeout(() => { const t = this._q("#pop .pop__title"); if (t && !s.readOnly) t.focus(); }, 30);
+  }
+
+  _renderEventDialog() {
+    const s = this._draftEvent, w = this._writableCals();
+    const ck = this._calIndex[s.calendar_key];
+    const color = ck ? ck.color : "var(--kale)";
+    const dis = s.readOnly ? " disabled" : "";
+    const calOptions = w.map((o) => `<option value="${o.key}"${o.key === s.calendar_key ? " selected" : ""}>${esc(o.name)} — ${esc(this._emailOf[o.account_id] || "")}</option>`).join("");
+    const timeFields = s.all_day ? "" :
+      `<input type="time" id="evStartTime" value="${s.startTime}"${dis}> <span style="color:var(--faint)">to</span> <input type="time" id="evEndTime" value="${s.endTime}"${dis}>`;
+    this._q("#pop").innerHTML = `
+      <div class="pop__card" role="dialog" aria-label="${s.isNew ? "New event" : "Event"}">
+        <div class="pop__top"><span class="grow"></span><button class="icon" id="evClose" aria-label="Close">${SVG.x}</button></div>
+        <div style="padding:0 20px 4px"><input class="pop__title" id="evTitle" placeholder="Add title" value="${esc(s.title)}"${dis}></div>
+        ${s.readOnly ? `<div class="ro-note">This event is on a read-only calendar and can't be edited here.</div>` : ""}
+        <div class="prow">${SVG.clock}<div class="inline">
+          <input type="date" id="evStartDate" value="${s.startDate}"${dis}>
+          ${timeFields}
+          <label style="display:flex;gap:6px;align-items:center;color:var(--muted);font-size:13px;margin-left:auto"><input type="checkbox" id="evAllday"${s.all_day ? " checked" : ""}${dis}> All day</label>
+        </div></div>
+        ${s.all_day ? `<div class="prow">${SVG.clock}<div class="inline"><span style="color:var(--faint)">ends</span> <input type="date" id="evEndDate" value="${s.endDate}"${dis}></div></div>` : ""}
+        <div class="prow">${SVG.cal}<div class="inline"><select id="evCal"${dis}>${calOptions || `<option>No writable calendar</option>`}</select><span class="dot" style="background:${color}"></span></div></div>
+        <div class="prow">${SVG.pin}<div class="inline"><input type="text" id="evLoc" placeholder="Add location" value="${esc(s.location)}"${dis}></div></div>
+        <div class="prow">${SVG.text}<div class="inline"><textarea id="evDesc" rows="2" placeholder="Add description"${dis}>${esc(s.description)}</textarea></div></div>
+        <div class="pop__err" id="evErr"></div>
+        <div class="pop__foot">
+          ${!s.isNew && !s.readOnly ? `<button class="btn ghost sm" id="evDelete" style="margin-right:auto;color:var(--danger);border-color:transparent">Delete</button>` : ""}
+          <button class="btn ghost sm" id="evCancel">${s.readOnly ? "Close" : "Cancel"}</button>
+          ${s.readOnly ? "" : `<button class="btn sm" id="evSave">Save</button>`}
+        </div>
+      </div>`;
+    const on = (id, ev, fn) => { const el = this._q("#" + id); if (el) el.addEventListener(ev, fn); };
+    on("evClose", "click", () => this._closeDialog());
+    on("evCancel", "click", () => this._closeDialog());
+    on("evTitle", "input", (e) => { s.title = e.target.value; });
+    on("evStartDate", "change", (e) => { s.startDate = e.target.value; });
+    on("evEndDate", "change", (e) => { s.endDate = e.target.value; });
+    on("evStartTime", "change", (e) => { s.startTime = e.target.value; });
+    on("evEndTime", "change", (e) => { s.endTime = e.target.value; });
+    on("evAllday", "change", (e) => { s.all_day = e.target.checked; this._renderEventDialog(); });
+    on("evCal", "change", (e) => { s.calendar_key = e.target.value; this._renderEventDialog(); });
+    on("evSave", "click", () => this._saveEvent());
+    on("evDelete", "click", () => this._deleteEvent());
+  }
+
+  _closeDialog() { const p = this._q("#pop"); if (p) p.classList.remove("is-open"); }
+
+  _composeDates(s) {
+    if (s.all_day) {
+      const end = parseDate(s.endDate); end.setDate(end.getDate() + 1); // API end is exclusive
+      return { all_day: true, start: s.startDate, end: iso(end) };
+    }
+    const st = new Date(s.startDate + "T" + (s.startTime || "09:00"));
+    let en = new Date((s.endDate || s.startDate) + "T" + (s.endTime || s.startTime || "10:00"));
+    if (en <= st) en = new Date(st.getTime() + 3600000);
+    return { all_day: false, start: st.toISOString(), end: en.toISOString() };
+  }
+
+  _showErr(msg) { const e = this._q("#evErr"); if (e) e.textContent = msg; }
+
+  async _saveEvent() {
+    const s = this._draftEvent;
+    if (!s.calendar_key) { this._showErr("No writable calendar to save to."); return; }
+    if (!s.title.trim()) { const t = this._q("#evTitle"); if (t) t.focus(); return; }
+    const dates = this._composeDates(s);
+    const base = { summary: s.title.trim(), location: s.location || null, description: s.description || null, ...dates };
+    try {
+      if (s.isNew) {
+        await this._ws({ type: "kale/event/create", calendar_key: s.calendar_key, ...base });
+      } else if (s.calendar_key !== s.origKey) {
+        // Moved to another calendar: delete from the old one, recreate on the new.
+        await this._ws({ type: "kale/event/create", calendar_key: s.calendar_key, ...base });
+        await this._ws({ type: "kale/event/delete", calendar_key: s.origKey, uid: s.uid });
+      } else {
+        await this._ws({ type: "kale/event/update", calendar_key: s.calendar_key, event_id: s.id, ...base });
+      }
+    } catch (err) { this._showErr((err && err.message) || "Could not save event."); return; }
+    this._closeDialog();
+    this._loadAndPaint();
+  }
+
+  async _deleteEvent() {
+    const s = this._draftEvent;
+    try { await this._ws({ type: "kale/event/delete", calendar_key: s.origKey, uid: s.uid }); }
+    catch (err) { this._showErr((err && err.message) || "Could not delete event."); return; }
+    this._closeDialog();
+    this._loadAndPaint();
+  }
+
+  // =====================================================================
+  //  Accounts
+  // =====================================================================
   async _renderAccounts() {
     let accounts = [], calendars = [];
-    try { [accounts, calendars] = await Promise.all([this._ws({ type: "kale/accounts" }), this._ws({ type: "kale/calendars" })]); }
+    try { [accounts, calendars] = await Promise.all([this._ws({ type:"kale/accounts" }), this._ws({ type:"kale/calendars" })]); }
     catch (err) { this._c.innerHTML = `<div class="empty">Could not load accounts.</div>`; return; }
     const cards = accounts.map((a) => {
       const cals = calendars.filter((c) => c.account_id === a.account_id).map((c) =>
-        `<div class="row"><span class="dot" style="background:${c.color || "var(--primary-color)"}"></span>
+        `<div class="row"><span class="dot" style="background:${c.color || "var(--kale)"}"></span>
           <span class="grow">${esc(c.name)}</span>
           <span class="badge">${c.read_only ? "read-only" : "read / write"}</span></div>`).join("");
       return `<div class="card"><div class="row"><span class="grow"><b>${esc(a.email)}</b>
         <div class="muted">Google · ${a.calendar_count} calendars${a.needs_reauth ? " · ⚠ sign-in needed" : ""}</div></span></div>${cals}</div>`;
     }).join("");
-    this._c.innerHTML = `<h2>Accounts</h2><p class="sub">Connected Google accounts and their calendars.</p>
-      ${cards || `<div class="empty">No accounts connected yet. Add one from Settings → Devices & services.</div>`}`;
+    this._c.innerHTML = `
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+        <div><h2>Accounts</h2><p class="sub">Connected Google accounts and their calendars.</p></div>
+        <a class="btn" href="/config/integrations/integration/kale" title="Connect another Google account">+ Add account</a>
+      </div>
+      ${cards || `<div class="empty">No accounts connected yet — use "Add account" to connect Google.</div>`}`;
   }
 
-  // ---------- Filtered calendars ----------
+  // =====================================================================
+  //  Filtered calendars
+  // =====================================================================
   async _renderFilters() {
     let filters = [], calendars = [];
-    try { [filters, calendars] = await Promise.all([this._ws({ type: "kale/filters/list" }), this._ws({ type: "kale/calendars" })]); }
+    try { [filters, calendars] = await Promise.all([this._ws({ type:"kale/filters/list" }), this._ws({ type:"kale/calendars" })]); }
     catch (err) { this._c.innerHTML = `<div class="empty">Could not load filters.</div>`; return; }
     this._calendars = calendars;
     const list = filters.map((f) =>
@@ -166,11 +580,11 @@ class KalePanel extends HTMLElement {
         <div class="muted">${esc(f.entity_id)}</div></span>
         <button class="icon" data-del="${f.id}" title="Delete">✕</button></div>`).join("");
     this._c.innerHTML = `<h2>Filtered calendars</h2>
-      <p class="sub">Saved searches that become calendar entities. Point a native <b>Calendar</b> automation trigger at one — HA gives you the “minutes before/after” there.</p>
+      <p class="sub">Saved searches that become calendar entities. Point a native <b>Calendar</b> automation trigger at one — HA gives you the "minutes before/after" there.</p>
       <div class="card">${list || `<div class="empty">No filtered calendars yet.</div>`}</div>
       <div class="card" id="builder"></div>`;
-    this._c.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
-      await this._ws({ type: "kale/filters/remove", filter_id: b.dataset.del }); this._renderFilters();
+    this._qa("[data-del]").forEach((b) => b.onclick = async () => {
+      await this._ws({ type:"kale/filters/remove", filter_id: b.dataset.del }); this._renderFilters();
     });
     this._renderBuilder();
   }
@@ -179,23 +593,23 @@ class KalePanel extends HTMLElement {
     const d = this._draft, cals = this._calendars || [];
     const chips = cals.map((c) => {
       const on = d.calendars.includes("all") || d.calendars.includes(c.key);
-      return `<button class="chip" data-cal="${c.key}" aria-pressed="${on}"><span class="dot" style="background:${c.color || "var(--primary-color)"}"></span>${esc(c.name)}</button>`;
+      return `<button class="chip" data-cal="${c.key}" aria-pressed="${on}"><span class="dot" style="background:${c.color || "var(--kale)"}"></span>${esc(c.name)}</button>`;
     }).join("");
-    const b = this._c.querySelector("#builder");
+    const b = this._q("#builder");
     b.innerHTML = `<div style="padding:16px">
       <h2 style="font-size:16px">New filtered calendar</h2>
-      <label class="f"><span>Name</span><input id="name" value="${esc(d.name)}" placeholder="e.g. Work meetings"></label>
+      <label class="f"><span>Name</span><input id="name" value="${esc(d.name)}" placeholder="e.g. Work meetings" style="width:100%"></label>
       <label class="f"><span>Source calendars <span class="muted">(none = all)</span></span></label>
       <div class="chips" id="cals">${chips}</div>
       <div class="grid2" style="margin-top:14px">
-        <label class="f"><span>Title contains</span><input id="title" value="${esc(d.match.title_contains)}" placeholder="any title"></label>
-        <label class="f"><span>Event type</span><select id="etype">
+        <label class="f"><span>Title contains</span><input id="title" value="${esc(d.match.title_contains)}" placeholder="any title" style="width:100%"></label>
+        <label class="f"><span>Event type</span><select id="etype" style="width:100%">
           <option value="any"${d.match.event_type==="any"?" selected":""}>Timed or all-day</option>
           <option value="timed"${d.match.event_type==="timed"?" selected":""}>Timed only</option>
           <option value="all_day"${d.match.event_type==="all_day"?" selected":""}>All-day only</option>
         </select></label>
       </div>
-      <label class="f" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="busy" style="width:auto"${d.match.busy_only?" checked":""}><span style="margin:0">Busy events only</span></label>
+      <label class="f" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="busy"${d.match.busy_only?" checked":""}><span style="margin:0">Busy events only</span></label>
       <div class="muted" id="preview" style="margin:10px 0"></div>
       <button class="btn" id="create">Create</button>
     </div>`;
@@ -213,24 +627,20 @@ class KalePanel extends HTMLElement {
     });
     b.querySelector("#create").onclick = async () => {
       if (!d.name.trim()) { b.querySelector("#name").focus(); return; }
-      await this._ws({ type: "kale/filters/add", name: d.name, calendars: d.calendars, match: d.match });
-      this._draft = { name: "", calendars: ["all"], match: { title_contains: "", event_type: "any", busy_only: false } };
+      await this._ws({ type:"kale/filters/add", name: d.name, calendars: d.calendars, match: d.match });
+      this._draft = { name:"", calendars:["all"], match:{ title_contains:"", event_type:"any", busy_only:false } };
       this._renderFilters();
     };
     this._preview();
   }
 
   async _preview() {
-    const el = this._c && this._c.querySelector("#preview"); if (!el) return;
+    const el = this._q("#preview"); if (!el) return;
     try {
-      const evs = await this._ws({ type: "kale/filters/preview", calendars: this._draft.calendars, match: this._draft.match, count: 5 });
-      el.textContent = evs.length
-        ? "Next matches: " + evs.map((e) => e.summary).join(", ")
-        : "No upcoming events match these filters.";
+      const evs = await this._ws({ type:"kale/filters/preview", calendars: this._draft.calendars, match: this._draft.match, count: 5 });
+      el.textContent = evs.length ? "Next matches: " + evs.map((e) => e.summary).join(", ") : "No upcoming events match these filters.";
     } catch (err) { el.textContent = ""; }
   }
 }
-
-function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
 customElements.define("kale-panel", KalePanel);
