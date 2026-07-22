@@ -1,11 +1,11 @@
 {
   "domain": "kale",
   "name": "Kale",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "codeowners": ["@xinuc"],
   "config_flow": true,
   "dependencies": ["application_credentials"],
-  "after_dependencies": ["panel_custom"],
+  "after_dependencies": ["http", "panel_custom"],
   "documentation": "https://github.com/xinuc/kale",
   "integration_type": "service",
   "iot_class": "cloud_polling",

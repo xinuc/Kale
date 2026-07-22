@@ -37,6 +37,8 @@ const SVG = {
   text: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M4 12h16M4 17h10" stroke-linecap="round"/></svg>',
   check: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="M5 12l5 5L20 6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   menu: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/></svg>',
+  filter: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M7 12h10M10 18h4" stroke-linecap="round"/></svg>',
+  plus: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>',
 };
 
 const STYLE = `
@@ -63,7 +65,6 @@ const STYLE = `
   .bar .menu { display:none; border:0; background:transparent; color:inherit; cursor:pointer; padding:6px; margin:0 -2px 0 -6px; border-radius:8px; line-height:0; flex:none; }
   .bar .menu:hover { background: rgba(255,255,255,.16); }
   .bar.is-narrow .menu { display:grid; place-items:center; }
-  @media (max-width: 870px) { .bar .menu { display:grid; place-items:center; } }
   .bar b { font-weight:600; font-size:18px; margin-right:8px; }
   .tabs { display:flex; gap:4px; }
   .tab { border:0; background:transparent; color:inherit; opacity:.8; font:inherit; font-weight:600; padding:8px 14px; border-radius:8px; cursor:pointer; }
@@ -136,7 +137,7 @@ const STYLE = `
   .daycell.is-other .daynum { opacity:.5; }
   .ev { display:flex; align-items:center; gap:5px; font-size:11.5px; line-height:1.35; padding:1.5px 4px; border-radius:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; color:var(--ink); }
   .ev:hover { background:var(--card-2); }
-  .ev-dot { width:7px; height:7px; border-radius:50%; flex:none; }
+  .ev-dot { width:7px; height:7px; border-radius:50%; flex:none; background: var(--evc); }
   .ev-time { color:var(--muted); font-variant-numeric:tabular-nums; }
   .ev--allday { font-weight:600; padding:2.5px 8px 2.5px 9px; border-radius:6px;
     background: color-mix(in srgb, var(--evc) 22%, var(--card));
@@ -185,7 +186,32 @@ const STYLE = `
   .pop__foot { display:flex; justify-content:flex-end; gap:12px; align-items:center; padding:12px 20px 18px; border-top:1px solid var(--line); margin-top:6px; }
   .pop__err { color:var(--danger); font-size:13px; padding:0 20px; }
   .ro-note { color:var(--muted); font-size:13px; padding:6px 20px 12px; font-style:italic; }
-  @media (max-width:820px){ .cal-layout{grid-template-columns:1fr} .cal-rail{flex-direction:row; flex-wrap:wrap; gap:24px} .mini{display:none} .daycell{min-height:88px} .seg{margin-left:0} }
+  /* ---------- mobile layout (HA narrow view, or a narrow window) ---------- */
+  .calbtn { display:none; border:1px solid var(--line-strong); background:var(--card); color:var(--muted);
+    border-radius:9px; padding:8px 13px; font:inherit; font-weight:600; font-size:13px; cursor:pointer;
+    align-items:center; gap:7px; margin:0 0 14px; }
+  .calbtn:hover { border-color:var(--kale); color:var(--ink); }
+  .fab { position:fixed; right:18px; bottom:22px; width:56px; height:56px; border-radius:18px; border:0;
+    background:var(--kale); color:#fff; display:none; place-items:center; cursor:pointer; z-index:45;
+    box-shadow:0 8px 22px color-mix(in srgb, var(--kale) 50%, transparent); }
+  .fab:hover { background:var(--kale-600); }
+  .sheet { position:fixed; inset:0; z-index:55; display:none; align-items:flex-end; background: color-mix(in srgb, #0a0f0b 45%, transparent); }
+  .sheet.is-open { display:flex; }
+  .sheet__card { background:var(--card); border-top-left-radius:20px; border-top-right-radius:20px; width:100%;
+    max-height:72vh; overflow:auto; padding:6px 18px 28px; box-shadow:0 -10px 40px rgba(0,0,0,.42); }
+  .sheet__grip { width:40px; height:4px; border-radius:2px; background:var(--line-strong); margin:8px auto 14px; }
+  .sheet__h { font-size:11px; font-weight:700; letter-spacing:.5px; text-transform:uppercase; color:var(--faint); margin-bottom:8px; }
+
+  :host(.narrow) .cal-layout { grid-template-columns:1fr; }
+  :host(.narrow) .cal-rail { display:none; }
+  :host(.narrow) .seg { margin-left:0; }
+  :host(.narrow) .calbtn { display:inline-flex; }
+  :host(.narrow) .fab { display:grid; }
+  :host(.narrow) .daycell { min-height:118px; padding:5px 4px; gap:3px; }
+  :host(.narrow) .daynum { margin-left:0; }
+  :host(.narrow) .ev { border-radius:999px; padding:2px 8px; font-weight:600; font-size:11px; gap:0; box-shadow:none;
+    background: color-mix(in srgb, var(--evc) 20%, var(--card)); color: color-mix(in srgb, var(--evc) 62%, var(--ink)); }
+  :host(.narrow) .ev .ev-dot, :host(.narrow) .ev .ev-time { display:none; }
 `;
 
 /* ---------- pure helpers ---------- */
@@ -206,7 +232,15 @@ function packLanes(evs){ const lanes=[],res={}; evs.forEach((x)=>{ const s=x._st
 class KalePanel extends HTMLElement {
   set hass(hass) { const first = !this._hass; this._hass = hass; if (first && this.isConnected) this._boot(); }
   get narrow() { return this._narrow; }
-  set narrow(v) { this._narrow = v; const bar = this.shadowRoot && this.shadowRoot.querySelector(".bar"); if (bar) bar.classList.toggle("is-narrow", !!v); }
+  set narrow(v) { this._narrow = v; this._applyNarrow(); }
+  // Mobile layout kicks in when HA reports a narrow (mobile) view OR the window is narrow,
+  // so folding happens in mobile view regardless of the exact pixel width.
+  _applyNarrow() {
+    const narrow = !!this._narrow || (this._mq && this._mq.matches);
+    this.classList.toggle("narrow", !!narrow);
+    const bar = this.shadowRoot && this.shadowRoot.querySelector(".bar");
+    if (bar) bar.classList.toggle("is-narrow", !!narrow);
+  }
   connectedCallback() { if (this._hass && !this._booted) this._boot(); }
 
   _boot() {
@@ -227,7 +261,9 @@ class KalePanel extends HTMLElement {
         </div>
       </div>
       <div class="wrap" id="content"></div>`;
-    if (this._narrow) this.shadowRoot.querySelector(".bar").classList.add("is-narrow");
+    this._mq = window.matchMedia("(max-width: 820px)");
+    this._mq.addEventListener("change", () => this._applyNarrow());
+    this._applyNarrow();
     this.shadowRoot.getElementById("menu").addEventListener("click", () => {
       // Open/close HA's sidebar — mirrors ha-menu-button: "hass-toggle-menu" with an empty detail.
       this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true, detail: {} }));
@@ -278,6 +314,7 @@ class KalePanel extends HTMLElement {
           <button class="seg__b" data-view="day">Day</button>
         </div>
       </div>
+      <button class="calbtn" id="calFilter">${SVG.filter} Calendars</button>
       <div class="cal-layout">
         <div class="cal-rail">
           <div class="mini" id="mini"></div>
@@ -288,6 +325,8 @@ class KalePanel extends HTMLElement {
           <div id="calTime"></div>
         </div>
       </div>
+      <button class="fab" id="calFab" aria-label="New event">${SVG.plus}</button>
+      <div class="sheet" id="calSheet"><div class="sheet__card"><div class="sheet__grip"></div><div class="sheet__h">My calendars</div><div id="calSheetBody"></div></div></div>
       <div class="pop" id="pop"></div>`;
 
     this._q("#calPrev").onclick = () => this._nav(-1);
@@ -297,6 +336,9 @@ class KalePanel extends HTMLElement {
     this._q("#pop").addEventListener("click", (e) => { if (e.target === this._q("#pop")) this._closeDialog(); });
     this._q("#calGrid").addEventListener("click", (e) => this._onMonthClick(e));
     this._q("#calTime").addEventListener("click", (e) => this._onTimeClick(e));
+    this._q("#calFilter").onclick = () => this._q("#calSheet").classList.add("is-open");
+    this._q("#calSheet").addEventListener("click", (e) => { if (e.target === this._q("#calSheet")) this._q("#calSheet").classList.remove("is-open"); });
+    this._q("#calFab").onclick = () => this._openCreate(new Date(), 9, false);
     await this._loadAndPaint();
   }
 
@@ -353,7 +395,7 @@ class KalePanel extends HTMLElement {
   _evRow(e) {
     const c = this._col(e.calendar_key);
     if (e.all_day) return `<div class="ev ev--allday" data-ev="${e.id}" style="--evc:${c}">${esc(e.summary)}</div>`;
-    return `<div class="ev" data-ev="${e.id}"><span class="ev-dot" style="background:${c}"></span><span class="ev-time">${ft(e._start)}</span> ${esc(e.summary)}</div>`;
+    return `<div class="ev" data-ev="${e.id}" style="--evc:${c}"><span class="ev-dot"></span><span class="ev-time">${ft(e._start)}</span> ${esc(e.summary)}</div>`;
   }
 
   _renderGrid() {
@@ -416,7 +458,6 @@ class KalePanel extends HTMLElement {
   }
 
   _renderToggles() {
-    const wrap = this._q("#calToggles"); if (!wrap) return;
     const byAcct = {};
     this._cals.forEach((c) => { (byAcct[c.account_id] = byAcct[c.account_id] || []).push(c); });
     let html = "";
@@ -427,11 +468,15 @@ class KalePanel extends HTMLElement {
         return `<button class="mycal" data-vis="${c.key}"><span class="mccheck${on ? " is-on" : ""}" style="border-color:${col};background:${on ? col : "transparent"}">${on ? SVG.check : ""}</span><span class="mycal__n">${esc(c.name)}</span></button>`;
       }).join("");
     });
-    wrap.innerHTML = html;
-    wrap.querySelectorAll(".mycal").forEach((b) => b.onclick = () => {
-      const k = b.dataset.vis;
-      if (this._visible.has(k)) this._visible.delete(k); else this._visible.add(k);
-      this._paint();
+    // Same list feeds the desktop rail and the mobile bottom sheet.
+    ["#calToggles", "#calSheetBody"].forEach((sel) => {
+      const wrap = this._q(sel); if (!wrap) return;
+      wrap.innerHTML = html;
+      wrap.querySelectorAll(".mycal").forEach((b) => b.onclick = () => {
+        const k = b.dataset.vis;
+        if (this._visible.has(k)) this._visible.delete(k); else this._visible.add(k);
+        this._paint();
+      });
     });
   }
 
