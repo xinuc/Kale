@@ -500,8 +500,7 @@ class KalePanel extends HTMLElement {
 
   _findEvent(id) { return this._events.find((e) => e.id === id); }
 
-  // Horizontal swipe navigates periods. Per request: swipe right → next, swipe left → previous.
-  // (Most calendars do the reverse; flip the sign below to switch.)
+  // Horizontal swipe navigates periods: swipe left → next, swipe right → previous (standard).
   _setupSwipe(el) {
     if (!el) return;
     let sx = 0, sy = 0, st = 0;
@@ -511,7 +510,7 @@ class KalePanel extends HTMLElement {
       if (Date.now() - st < 600 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) {
         this._swiped = true;
         setTimeout(() => { this._swiped = false; }, 400);
-        this._nav(dx > 0 ? 1 : -1);
+        this._nav(dx > 0 ? -1 : 1);
       }
     }, { passive: true });
   }
